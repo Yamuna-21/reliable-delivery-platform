@@ -26,7 +26,7 @@ pipeline {
                     echo "Trivy is required on the Jenkins agent. Install it before running this pipeline."
                     exit 1
                   fi
-                  trivy image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed ${IMAGE_NAME}:${IMAGE_TAG}
+                  trivy --timeout 15m image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed ${IMAGE_NAME}:${IMAGE_TAG}
                 '''
             }
         }
