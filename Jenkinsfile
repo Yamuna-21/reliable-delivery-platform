@@ -110,45 +110,51 @@ pipeline {
             }
         }
 
-        stage('Smoke Test') {
-            steps {
-                script {
-                    try {
-                        sh '''
-                            for i in $(seq 1 30); do
-                                if curl --fail --silent \
-                                  http://reliable-app:8080/actuator/health; then
-                                    echo "Production smoke test passed."
-                                    exit 0
-                                fi
-                                sleep 5
-                            }
+        
+stage('Smoke Test') {
+    steps {
+        script {
+            boolean healthy = false
 
-                            echo "Production smoke test failed."
-                            exit 1
-                        '''
-                    } catch (err) {
-                        echo 'Smoke test failed. Restoring previous application image.'
+            // Retry the production health check for up to 150 seconds.
+            for (int i = 1; i <= 30; i++) {
+                int status = sh(
+                    script: 'curl --fail --silent http://reliable-app:8080/actuator/health',
+                    returnStatus: true
+                )
 
-                        sh '''
-                            docker rm -f ${APP_CONTAINER} || true
-
-                            docker run -d \
-                              --name ${APP_CONTAINER} \
-                              --network ${APP_NETWORK} \
-                              --network-alias app \
-                              -p 8080:8080 \
-                              -e SPRING_PROFILES_ACTIVE=docker \
-                              --restart unless-stopped \
-                              ${OLD_IMAGE_ID}
-                        '''
-
-                        error('Deployment smoke test failed. Previous image restored.')
-                    }
+                if (status == 0) {
+                    echo 'Production application is healthy.'
+                    healthy = true
+                    break
                 }
+
+                echo "Waiting for application health... Attempt ${i}/30"
+                sleep(time: 5, unit: 'SECONDS')
+            }
+
+            if (!healthy) {
+                echo 'Smoke test failed. Restoring previous application image.'
+
+                sh '''
+                    docker rm -f ${APP_CONTAINER} || true
+
+                    docker run -d \
+                      --name ${APP_CONTAINER} \
+                      --network ${APP_NETWORK} \
+                      --network-alias app \
+                      -p 8080:8080 \
+                      -e SPRING_PROFILES_ACTIVE=docker \
+                      --restart unless-stopped \
+                      ${OLD_IMAGE_ID}
+                '''
+
+                error('Smoke test failed. Previous image restored.')
             }
         }
     }
+}
+
 
     post {
         success {
