@@ -15,7 +15,6 @@ pipeline {
     }
 
     stages {
-
         stage('Checkout') {
             steps {
                 checkout scm
@@ -42,9 +41,7 @@ pipeline {
 
         stage('Build Container') {
             steps {
-                sh '''
-                    docker build -t ${IMAGE_NAME}:${IMAGE_TAG} .
-                '''
+                sh 'docker build -t ${IMAGE_NAME}:${IMAGE_TAG} .'
             }
         }
 
@@ -61,58 +58,59 @@ pipeline {
         }
 
         stage('Deploy Locally') {
-            when {
-                expression {
-                    env.BRANCH_NAME == 'main' ||
-                    env.GIT_BRANCH == 'origin/main'
-                }
-            }
             steps {
                 script {
+                    // Remember the currently deployed image.
                     env.OLD_IMAGE_ID = sh(
                         script: "docker inspect --format='{{.Image}}' ${APP_CONTAINER}",
                         returnStdout: true
                     ).trim()
 
-                    try {
-                        sh '''
-                            docker rm -f ${APP_CONTAINER} || true
+                    // Start the new version as a temporary candidate.
+                    sh '''
+                        docker rm -f reliable-app-candidate || true
 
-                            docker run -d \
-                              --name ${APP_CONTAINER} \
-                              --network ${APP_NETWORK} \
-                              --network-alias app \
-                              -p 8080:8080 \
-                              -e SPRING_PROFILES_ACTIVE=docker \
-                              --restart unless-stopped \
-                              ${IMAGE_NAME}:${IMAGE_TAG}
-                        '''
-                    } catch (err) {
-                        sh '''
-                            docker rm -f ${APP_CONTAINER} || true
+                        docker run -d \
+                          --name reliable-app-candidate \
+                          --network ${APP_NETWORK} \
+                          -e SPRING_PROFILES_ACTIVE=docker \
+                          ${IMAGE_NAME}:${IMAGE_TAG}
+                    '''
 
-                            docker run -d \
-                              --name ${APP_CONTAINER} \
-                              --network ${APP_NETWORK} \
-                              --network-alias app \
-                              -p 8080:8080 \
-                              -e SPRING_PROFILES_ACTIVE=docker \
-                              --restart unless-stopped \
-                              ${OLD_IMAGE_ID}
-                        '''
-                        error("Deployment failed. Previous application image restored.")
-                    }
+                    // Test the candidate before replacing production.
+                    sh '''
+                        for i in $(seq 1 30); do
+                            if curl --fail --silent \
+                              http://reliable-app-candidate:8080/actuator/health; then
+                                echo "Candidate application is healthy."
+                                exit 0
+                            fi
+                            sleep 5
+                        done
+
+                        echo "Candidate health check failed."
+                        exit 1
+                    '''
+
+                    // Candidate passed. Replace the running application.
+                    sh '''
+                        docker rm -f reliable-app-candidate
+                        docker rm -f ${APP_CONTAINER} || true
+
+                        docker run -d \
+                          --name ${APP_CONTAINER} \
+                          --network ${APP_NETWORK} \
+                          --network-alias app \
+                          -p 8080:8080 \
+                          -e SPRING_PROFILES_ACTIVE=docker \
+                          --restart unless-stopped \
+                          ${IMAGE_NAME}:${IMAGE_TAG}
+                    '''
                 }
             }
         }
 
         stage('Smoke Test') {
-            when {
-                expression {
-                    env.BRANCH_NAME == 'main' ||
-                    env.GIT_BRANCH == 'origin/main'
-                }
-            }
             steps {
                 script {
                     try {
@@ -120,16 +118,18 @@ pipeline {
                             for i in $(seq 1 30); do
                                 if curl --fail --silent \
                                   http://reliable-app:8080/actuator/health; then
-                                    echo "Application is healthy."
+                                    echo "Production smoke test passed."
                                     exit 0
                                 fi
                                 sleep 5
-                            done
+                            }
 
-                            echo "Health check failed."
+                            echo "Production smoke test failed."
                             exit 1
                         '''
                     } catch (err) {
+                        echo 'Smoke test failed. Restoring previous application image.'
+
                         sh '''
                             docker rm -f ${APP_CONTAINER} || true
 
@@ -142,7 +142,8 @@ pipeline {
                               --restart unless-stopped \
                               ${OLD_IMAGE_ID}
                         '''
-                        error("Smoke test failed. Previous application image restored.")
+
+                        error('Deployment smoke test failed. Previous image restored.')
                     }
                 }
             }
@@ -151,15 +152,14 @@ pipeline {
 
     post {
         success {
-            echo 'SUCCESS: CI, security scan, deployment and smoke test completed.'
+            echo 'SUCCESS: Tests, build, security scan, deployment and smoke test passed.'
         }
-
         failure {
-            echo 'Pipeline failed. Check stage logs and deployment rollback status.'
+            echo 'PIPELINE FAILED: Check the failed stage and deployment status.'
         }
-
         always {
-            echo "Build ${BUILD_NUMBER} finished with status: ${currentBuild.currentResult}"
+            sh 'docker rm -f reliable-app-candidate || true'
+            echo "Build ${BUILD_NUMBER} finished: ${currentBuild.currentResult}"
         }
     }
 }
