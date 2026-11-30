@@ -5,6 +5,8 @@ pipeline {
     environment {
         IMAGE_NAME = 'reliable-delivery-platform'
         IMAGE_TAG = "${BUILD_NUMBER}"
+        APP_CONTAINER = 'reliable-app'
+        APP_NETWORK = 'reliable-delivery-platform_default'
     }
 
     options {
@@ -22,9 +24,7 @@ pipeline {
 
         stage('Unit Tests') {
             steps {
-                sh '''
-                    mvn -B clean test
-                '''
+                sh 'mvn -B clean test'
             }
             post {
                 always {
@@ -36,9 +36,7 @@ pipeline {
 
         stage('Package') {
             steps {
-                sh '''
-                    mvn -B package -DskipTests
-                '''
+                sh 'mvn -B package -DskipTests'
             }
         }
 
@@ -53,52 +51,111 @@ pipeline {
         stage('Container Security Scan') {
             steps {
                 sh '''
-                    command -v trivy
-
                     trivy --timeout 15m image \
-                        --exit-code 1 \
-                        --severity CRITICAL,HIGH \
-                        --ignore-unfixed \
-                        ${IMAGE_NAME}:${IMAGE_TAG}
+                      --exit-code 1 \
+                      --severity CRITICAL,HIGH \
+                      --ignore-unfixed \
+                      ${IMAGE_NAME}:${IMAGE_TAG}
                 '''
             }
         }
 
         stage('Deploy Locally') {
             when {
-                expression { false }
+                expression {
+                    env.BRANCH_NAME == 'main' ||
+                    env.GIT_BRANCH == 'origin/main'
+                }
             }
             steps {
-                echo 'Deployment temporarily disabled.'
-                echo 'CI and security validation only.'
+                script {
+                    env.OLD_IMAGE_ID = sh(
+                        script: "docker inspect --format='{{.Image}}' ${APP_CONTAINER}",
+                        returnStdout: true
+                    ).trim()
+
+                    try {
+                        sh '''
+                            docker rm -f ${APP_CONTAINER} || true
+
+                            docker run -d \
+                              --name ${APP_CONTAINER} \
+                              --network ${APP_NETWORK} \
+                              --network-alias app \
+                              -p 8080:8080 \
+                              -e SPRING_PROFILES_ACTIVE=docker \
+                              --restart unless-stopped \
+                              ${IMAGE_NAME}:${IMAGE_TAG}
+                        '''
+                    } catch (err) {
+                        sh '''
+                            docker rm -f ${APP_CONTAINER} || true
+
+                            docker run -d \
+                              --name ${APP_CONTAINER} \
+                              --network ${APP_NETWORK} \
+                              --network-alias app \
+                              -p 8080:8080 \
+                              -e SPRING_PROFILES_ACTIVE=docker \
+                              --restart unless-stopped \
+                              ${OLD_IMAGE_ID}
+                        '''
+                        error("Deployment failed. Previous application image restored.")
+                    }
+                }
             }
         }
 
         stage('Smoke Test') {
             when {
-                expression { false }
+                expression {
+                    env.BRANCH_NAME == 'main' ||
+                    env.GIT_BRANCH == 'origin/main'
+                }
             }
             steps {
-                echo 'Smoke testing will be enabled after deployment configuration.'
+                script {
+                    try {
+                        sh '''
+                            for i in $(seq 1 30); do
+                                if curl --fail --silent \
+                                  http://reliable-app:8080/actuator/health; then
+                                    echo "Application is healthy."
+                                    exit 0
+                                fi
+                                sleep 5
+                            done
+
+                            echo "Health check failed."
+                            exit 1
+                        '''
+                    } catch (err) {
+                        sh '''
+                            docker rm -f ${APP_CONTAINER} || true
+
+                            docker run -d \
+                              --name ${APP_CONTAINER} \
+                              --network ${APP_NETWORK} \
+                              --network-alias app \
+                              -p 8080:8080 \
+                              -e SPRING_PROFILES_ACTIVE=docker \
+                              --restart unless-stopped \
+                              ${OLD_IMAGE_ID}
+                        '''
+                        error("Smoke test failed. Previous application image restored.")
+                    }
+                }
             }
         }
     }
 
     post {
         success {
-            echo '''
-                Pipeline completed successfully:
-                - Checkout
-                - Unit Tests
-                - Package
-                - Container Build
-                - Trivy Security Scan
-                Deployment and Smoke Test are temporarily disabled.
-            '''
+            echo 'SUCCESS: CI, security scan, deployment and smoke test completed.'
         }
 
         failure {
-            echo 'Pipeline failed. Review the stage logs and fix the reported issue.'
+            echo 'Pipeline failed. Check stage logs and deployment rollback status.'
         }
 
         always {
