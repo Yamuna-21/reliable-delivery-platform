@@ -154,7 +154,7 @@ stage('Smoke Test') {
         }
     }
 }
-
+    }
 
     post {
         success {
