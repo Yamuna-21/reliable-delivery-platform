@@ -1,122 +1,113 @@
-# Reliable Delivery Platform
+Reliable Delivery Platform
 
-An end-to-end DevOps portfolio project demonstrating Java application delivery, CI/CD automation, containerization, vulnerability scanning, and application observability.
+A DevOps portfolio project demonstrating automated CI/CD, containerized deployment, security scanning, application monitoring, and email alerting.
 
-## What this project demonstrates
+Project Overview
 
-- Java 17 and Spring Boot REST service
-- Maven build and automated tests
-- Jenkins declarative pipeline
-- GitHub Actions CI workflow
-- Multi-stage Docker build and non-root runtime
-- Docker Compose deployment
-- Trivy container vulnerability scanning
-- Spring Boot Actuator health and Prometheus metrics
-- Prometheus scraping and Grafana dashboard provisioning
-- Smoke testing and optional load testing
+This project automates the build, test, security scanning, and deployment of a Spring Boot application using Jenkins and Docker. Prometheus collects application metrics, while Grafana provides monitoring dashboards and email alerts.
 
-## Architecture
+Technology Stack
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Application: Java, Spring Boot, Maven
+- Version Control: Git, GitHub
+- CI/CD: Jenkins, Jenkinsfile, Groovy
+- Containerization: Docker, Docker Compose
+- Security: Trivy
+- Monitoring: Prometheus, Grafana
+- Notifications: Gmail SMTP
 
-## Prerequisites
+Architecture
 
-- Windows 11 with WSL2 + Ubuntu, or Linux/macOS
-- Docker Desktop with the WSL2 backend (Windows) and Docker Compose v2
-- Java 17 and Maven 3.9+ for local Maven commands (optional if using Docker build)
-- Git
-- For Jenkins: a Jenkins controller/agent with Java 17, Maven, Docker CLI/daemon access, `curl`, and Trivy installed
+1. Developer pushes code to GitHub.
+2. Jenkins detects repository changes through SCM polling.
+3. Jenkins checks out the source code.
+4. Maven runs unit tests and packages the application.
+5. Docker builds the application image.
+6. Trivy scans the image for security vulnerabilities.
+7. Jenkins validates the candidate deployment.
+8. The application is deployed locally.
+9. Smoke tests verify application health.
+10. Prometheus collects metrics and Grafana displays dashboards.
+11. Grafana sends email notifications when configured alert conditions are met.
 
-> Docker and cloud resources can consume disk, memory, and money. This project runs locally and does not require AWS or any paid cloud service.
+CI/CD Pipeline Stages
 
-## Run locally with Maven
+- Checkout
+- Unit Tests
+- Package
+- Build Container
+- Container Security Scan
+- Deploy Locally
+- Smoke Test
 
-```bash
-mvn clean verify
-mvn spring-boot:run
-```
+The pipeline includes security scanning and deployment validation.
 
-Open `http://localhost:8080/api/status`, `http://localhost:8080/api/version`, and `http://localhost:8080/actuator/health`.
+Monitoring and Alerting
 
-## Run the complete local stack
+Prometheus and Grafana provide visibility into:
 
-```bash
-cp .env.example .env
-# Edit .env and set a strong Grafana password before sharing/exposing the service.
+- HTTP request rate
+- 95th percentile response latency
+- JVM heap memory usage
+- Application availability
+- Application CPU usage
+
+Grafana includes an Application Down Alert with Gmail email notifications.
+
+Running the Project
+
+Clone the repository:
+
+bash
+git clone https://github.com/Yamuna-21/reliable-delivery-platform.git
+cd reliable-delivery-platform
+
+Start the application and monitoring services:
+
+bash
 docker compose up --build -d
-docker compose ps
-```
 
-Endpoints:
 
-| Service | URL | Local demo login |
-|---|---|---|
-| Application | http://localhost:8080/api/status | None |
-| Health | http://localhost:8080/actuator/health | None |
-| Prometheus metrics | http://localhost:8080/actuator/prometheus | None |
-| Prometheus UI | http://localhost:9090 | None |
-| Grafana | http://localhost:3000 | admin / value in `.env` |
+Check running containers:
 
-Grafana should automatically provision the Prometheus data source and the Reliability Overview dashboard. Change the sample Grafana password before exposing the service. Never commit `.env`.
+bash
+docker ps
 
-Stop the stack:
 
-```bash
-docker compose down
-```
+Check application health:
 
-Remove the Grafana data volume too (this deletes saved Grafana state):
+bash
+curl http://localhost:8080/actuator/health
 
-```bash
-docker compose down -v
-```
+Local Access
 
-## Test and smoke-check
+ Service			  URL 
 
-```bash
-mvn clean verify
-bash scripts/smoke-test.sh
-```
+ Application 		 http://localhost:8080 
+ Application Health 	 http://localhost:8080/actuator/health 
+ Jenkins 		 http://localhost:8081 
+ Prometheus 		 http://localhost:9090 
+ Grafana 		 http://localhost:3000 
 
-Optional load test: install [`hey`](https://github.com/rakyll/hey), then run:
+Key Project Highlights
 
-```bash
-bash scripts/load-test.sh http://localhost:8080/api/status 500 20
-```
+- Implemented an automated Jenkins CI/CD pipeline.
+- Integrated Docker for containerized application deployment.
+- Integrated Trivy security scanning into the pipeline.
+- Implemented candidate deployment validation and rollback handling.
+- Configured Prometheus application monitoring.
+- Created Grafana dashboards and application availability alerts.
+- Configured Gmail SMTP notifications for Grafana alerts.
+- Automated GitHub change detection through Jenkins SCM polling.
 
-Do not interpret a local load test as a production capacity claim. Record the machine specifications, test duration, concurrency, and results if you publish measurements.
+Security Notes
 
-## CI/CD pipelines
+- Keep credentials and `.env` files out of GitHub.
+- Use environment variables for sensitive configuration.
+- Do not commit Gmail App Passwords, tokens, or other secrets.
 
-### GitHub Actions
+Author
 
-The workflow at `.github/workflows/ci.yml` runs on pushes and pull requests to `main`. It tests the code, builds the Docker image, and scans it with Trivy. Review the workflow run in the GitHub Actions tab after pushing the repository.
+Yamuna Yarrabotula
 
-### Jenkins
-
-The `Jenkinsfile` uses a Jenkins agent with Maven, Docker, Trivy, and curl installed. Create a Pipeline job pointing to this GitHub repository and configure the agent with Docker daemon access. The `Deploy Locally` and `Smoke Test` stages run only on `main`.
-
-For a beginner-friendly setup guide, see [docs/JENKINS_SETUP.md](docs/JENKINS_SETUP.md).
-
-## Suggested GitHub repository description
-
-`End-to-end DevOps project: Spring Boot, Jenkins CI/CD, GitHub Actions, Docker, Trivy security scanning, Prometheus and Grafana monitoring.`
-
-Suggested topics: `devops`, `cicd`, `jenkins`, `docker`, `spring-boot`, `prometheus`, `grafana`, `trivy`, `github-actions`, `sre`, `observability`.
-
-## Portfolio evidence to add after running
-
-1. GitHub Actions green workflow screenshot.
-2. Jenkins successful pipeline screenshot (after you configure Jenkins).
-3. `docker compose ps` showing app, Prometheus, and Grafana running.
-4. Application health endpoint response.
-5. Grafana dashboard with live metrics.
-6. Trivy scan output. If findings exist, document what you fixed; do not hide or misrepresent vulnerabilities.
-
-## Important honesty note
-
-This repository is a self-built portfolio project. Describe it as a project you implemented and tested. Do not claim that it was deployed to Verizon or handled real production traffic. Add measured performance or reliability numbers only after running documented tests and collecting evidence.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+GitHub: https://github.com/Yamuna-21
